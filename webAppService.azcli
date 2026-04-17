@@ -1,0 +1,31 @@
+
+source variables.azcli
+# Create a resource group
+# az group create --name $resourceGroupName --location $location --tags $tags
+
+# Create an App Service plan
+#  az appservice plan create --name $appServicePlanName --resource-group $resourceGroupName --location $location --sku B1 --is-linux
+
+# Create an Azure Container Instance
+# az acr create --resource-group $resourceGroupName --name $containerName --location $location --sku Basic --admin-enabled true --tags $tags
+
+# Create a web app for containers
+# az webapp create --resource-group $resourceGroupName --plan $appServicePlanName --name $webAppName --tags $tags --container-image "fakeimage" 
+
+#Config the web app to use the container registry
+# az webapp config container set --name $webAppName --resource-group $resourcegroupName -r $registryServer -i  $imageName -u $userName -p $password
+
+#Update settings of the web app
+# az webapp config appsettings set -g $resourceGroupName -n $webAppName --settings "MY_CUSTOM_GREETING=Laurent you are the best developer in the world" 
+
+#restart the web app
+#  az webapp restart --name $webAppName --resource-group $resourceGroupName
+# az webapp cors add --name $webAppName --resource-group $resourceGroupName --allowed-origins "https://www.laurentduveau.com" "https://www.laurentduveau.com/*" "https://www.laurentduveau.com:443" "https://www.laurentduveau.com:443/*"
+
+#Not Allowed Origins
+# curl -v -X OPTIONS "https://myLrtWebApp.azurewebsites.net/" -H "Access-Control-Request-Method: GET" -H "Origin: https://www.laurentxxxxx.com" 
+
+# az webapp deployment slot create --name $webAppName --resource-group $resourceGroupName --slot staging
+# az webapp config container set -g $resourceGroupName -n $webAppName --slot staging -r $registryServer -i $imageName -u $userName -p $password
+
+az group delete --name $resourceGroupName --yes

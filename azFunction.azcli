@@ -1,0 +1,125 @@
+# az login
+# === Variables à personnaliser ===
+$RESOURCE_GROUP="rg-myfunc-net8"
+$LOCATION="canadaeast"                     # ou "eastus", "westeurope", etc.
+$STORAGE_ACCOUNT="stmyfuncnet8"            # Doit être globalement unique (3-24 caractères, minuscules + chiffres)
+$FUNCTION_APP="func-myfunc-net8"           # Doit être globalement unique
+$APP_INSIGHTS="ai-myfunc-net8"
+$TableName="customer"                     # Doit être globalement unique
+$planName = "my-api-fn-plan"
+
+# Plan Consumption (serverless) → pas besoin de créer un App Service Plan séparé
+
+# 1. Création du Resource Group
+echo "=== 1. Création du Resource Group ==="
+az group create `
+  --name $RESOURCE_GROUP `
+  --location $LOCATION
+
+# 2. Create App Service Plan 
+az appservice plan create `
+--name "$planName" `
+--resource-group "$RESOURCE_GROUP" `
+--location "$LOCATION" `
+--sku B1 `
+--is-linux
+
+# 2. Création du Storage Account (obligatoire)
+echo "=== 2. Création du Storage Account ==="
+az storage account create `
+  --name $STORAGE_ACCOUNT `
+  --resource-group $RESOURCE_GROUP `
+  --location $LOCATION `
+  --sku Standard_LRS `
+  --kind StorageV2 `
+  --allow-blob-public-access false
+
+# 3. Création de la Function App (.NET 8 Isolated)
+echo "=== 3. Création de la Function App (.NET 8 Isolated) ==="
+az functionapp create `
+  --resource-group $RESOURCE_GROUP `
+  --name $FUNCTION_APP `
+  --plan $planName `
+  --storage-account $STORAGE_ACCOUNT `
+  --runtime dotnet-isolated `
+  --runtime-version 8.0 `
+  --functions-version 4 `
+  --os-type Linux
+
+# 4. Activer Managed Identity sur la Function App
+az functionapp identity assign `
+--name "$FUNCTION_APP" `
+--resource-group "$RESOURCE_GROUP"
+
+# 5. Récupérer l'ID de l'identité managée (pour l'attribution de rôle)
+$principalId=$(az functionapp identity show --name "$FUNCTION_APP" --resource-group "$RESOURCE_GROUP" --query principalId -o tsv)
+
+# 7. Attribuer le rôle "Table Storage Data Contributor" à l'identité sur le compte de stockage
+az role assignment create `
+--assignee "$principalId" `
+--role "Storage Table Data Contributor" `
+--scope "/subscriptions/$(az account show --query id -o tsv)/resourceGroups/$RESOURCE_GROUP/providers/Microsoft.Storage/storageAccounts/$STORAGE_ACCOUNT"
+
+
+# 8. Création d'Application Insights (recommandé pour le monitoring)
+echo "=== 8. Création d'Application Insights ==="
+az monitor app-insights component create `
+  --app $APP_INSIGHTS `
+  --resource-group $RESOURCE_GROUP `
+  --location $LOCATION 
+
+instrumentationKey = $(az monitor app-insights component show -app $APP_INSIGHTS --resource-group $RESOURCE_GROUP --query instrumentationKey -o tsv)
+
+# Ajoute les settings nécessaires
+az functionapp config appsettings set `
+    --resource-group $RESOURCE_GROUP `
+    --name $FUNCTION_APP `
+    --settings `
+        "APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=$AI_KEY" `
+        "APPINSIGHTS_INSTRUMENTATIONKEY=$AI_KEY" `
+        "ApplicationInsightsAgent_EXTENSION_VERSION=~2"
+
+# Az group delete --name "$RESOURCE_GROUP" --yes
+# InstrumentationKey=f628398a-d205-42af-bc31-ef5fa9b0192d;IngestionEndpoint=https://canadaeast-0.in.applicationinsights.azure.com/;LiveEndpoint=https://canadaeast.livediagnostics.monitor.azure.com/;ApplicationId=e40e833a-0e7e-4ba3-94ae-4392e8176915
+
+
+$Key=$(az storage account keys list `
+  --account-name $STORAGE_ACCOUNT `
+  --resource-group $RESOURCE_GROUP `
+  --query "[0].value" -o tsv)
+
+# 3. Création de la table de stockage
+az storage table create `
+  --name $TableName `
+    --account-name $STORAGE_ACCOUNT `
+    --auth-mode login
+
+# 4. Insérer des données dans la table
+az storage entity insert `
+  --account-name $STORAGE_ACCOUNT `
+  --account-key $Key `
+  --table-name $TableName `
+  --entity PartitionKey=customer RowKey=1 Name=John Age=30
+
+
+az storage entity insert `
+--account-name $STORAGE_ACCOUNT `
+--account-key $Key `
+--table-name $TableName `
+--entity PartitionKey=ReSellers RowKey=Contoso IsActive=true IsActive@odata.type=Edm.Boolean `
+--if-exists fail
+
+az storage entity insert `
+--account-name $STORAGE_ACCOUNT `
+--account-key $Key `
+--table-name $TableName `
+--entity PartitionKey=ReSellers RowKey=Woodgrow IsActive=true IsActive@odata.type=Edm.Boolean `
+--if-exists fail `
+
+
+az storage entity insert `
+--account-name $STORAGE_ACCOUNT `
+--account-key $Key `
+--table-name $TableName `
+--entity PartitionKey=Sellers RowKey=TailSpinToys IsActive=false IsActive@odata.type=Edm.Boolean `
+--if-exists fail `

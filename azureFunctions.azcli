@@ -1,0 +1,51 @@
+# Az group   create --name "myfnResourceGroup" --location "canadaeast" --tags "env=dev" "chp=4" "state=azfn"in
+# az group delete --name "myfnResourceGroup" --yes
+$rgName = "my-api-rg"
+$location = "canadaeast"    
+$storageAccountName = "myapistorageacct"
+$functionAppName = "my-api-fn-app"
+$planName = "my-api-fn-plan"
+
+# Create Resource Group, Storage Account, App Service Plan and Function App
+# az group create --name "$rgName" --location "$location" --tags "env=dev" "chp=4" "step=functions"
+
+# Create Storage Account
+# az storage account create --name "$storageAccountName" --location "$location" --resource-group "$rgName" --sku Standard_LRS
+
+# Create App Service Plan 
+# az appservice plan create --name "$planName" --resource-group "$rgName" --location "$location" --sku B1 --is-linux
+
+# Create Function App
+# az functionapp create 
+# --name "$functionAppName" 
+# --storage-account "$storageAccountName" 
+# --plan "$planName" 
+# --resource-group "$rgName" 
+# --runtime dotnet 
+# --functions-version 4 
+# --os-type Linux
+
+# Activer Managed Identity sur la Function App
+# az functionapp identity assign --name "$functionAppName" --resource-group "$rgName"
+
+
+
+# 2. Récupérer l'ID de l'identité managée (pour l'attribution de rôle)
+$principalId=$(az functionapp identity show --name "$functionAppName" --resource-group "$rgName" --query principalId -o tsv)
+
+# 3. Attribuer le rôle "Table Storage Data Contributor" à l'identité sur le compte de stockage
+az role assignment create --assignee "$principalId" `
+  --role "Storage Table Data Contributor" `
+  --scope "/subscriptions/$(az account show --query id -o tsv)/resourceGroups/$rgName/providers/Microsoft.Storage/storageAccounts/$storageAccountName"
+
+
+# 4. Créer la table de stockage (ex: Comptes)
+az storage table create --name "Comptes" --account-name "$storageAccountName" --auth-mode login
+
+# 5. (Optionnel mais fortement recommandé pour AZ-204) Créer et lier Application Insights
+$appInsightsName="my-api-insights"
+az monitor app-insights component create -app "$appInsightsName" --location "$location"  --resource-group "$rgName"
+
+instrumentationKey=$(az monitor app-insights component show --app "$appInsightsName" --resource-group "$rgName" --query instrumentationKey -o tsv)
+
+az functionapp config appsettings set --name "$functionAppName" --resource-group "$rgName" --settings "APPINSIGHTS_INSTRUMENTATIONKEY=$instrumentationKey" "APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=$instrumentationKey"  

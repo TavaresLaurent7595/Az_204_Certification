@@ -1,0 +1,115 @@
+# az login
+# === Variables à personnaliser ===
+$RESOURCE_GROUP="rg-myfunc-net8"
+$LOCATION="canadaeast"
+$STORAGE_ACCOUNT="stmyfuncnet8"          # globalement unique
+$FUNCTION_APP="func-myfunc-net8"         # globalement unique
+$APP_INSIGHTS="ai-myfunc-net8"
+$PLAN_NAME="my-api-fn-plan"
+$KEY_VAULT_NAME="kv-myfunc-net8"         # Doit être globalement unique (3-24 chars, alphanum + -)
+
+$TableName="customer"
+
+# 1. Création du Resource Group
+echo "=== 1. Création du Resource Group ==="
+az group create --name $RESOURCE_GROUP --location $LOCATION
+
+# 2. Création du App Service Plan (B1 = Dev/Test)
+echo "=== 2. Création du App Service Plan ==="
+az appservice plan create `
+  --name "$PLAN_NAME" `
+  --resource-group "$RESOURCE_GROUP" `
+  --location "$LOCATION" `
+  --sku B1 `
+  --is-linux
+
+# 3. Création du Storage Account
+echo "=== 3. Création du Storage Account ==="
+az storage account create `
+  --name $STORAGE_ACCOUNT `
+  --resource-group $RESOURCE_GROUP `
+  --location $LOCATION `
+  --sku Standard_LRS `
+  --kind StorageV2 `
+  --allow-blob-public-access false `
+  --min-tls-version TLS1_2
+
+# 4. Création de la Function App (.NET 8 Isolated)
+echo "=== 4. Création de la Function App ==="
+az functionapp create `
+  --resource-group $RESOURCE_GROUP `
+  --name $FUNCTION_APP `
+  --plan $PLAN_NAME `
+  --storage-account $STORAGE_ACCOUNT `
+  --runtime dotnet-isolated `
+  --runtime-version 8.0 `
+  --functions-version 4 `
+  --os-type Linux `
+  --disable-app-insights true     # ← Cette option évite le warning
+
+# 5. Activer la System Assigned Managed Identity
+echo "=== 5. Activation Managed Identity ==="
+az functionapp identity assign --name "$FUNCTION_APP" --resource-group "$RESOURCE_GROUP"
+
+# Récupérer le Principal ID de l'identité managée
+$principalId=$(az functionapp identity show --name "$FUNCTION_APP" --resource-group "$RESOURCE_GROUP" --query principalId -o tsv)
+
+# 6. Création du Key Vault (avec RBAC activé)
+echo "=== 6. Création du Azure Key Vault ==="
+az keyvault create `
+  --name $KEY_VAULT_NAME `
+  --resource-group $RESOURCE_GROUP `
+  --location $LOCATION `
+  --enable-rbac-authorization true
+
+# 7. Attribuer le rôle "Key Vault Secrets User" à la Function App
+echo "=== 7. Attribution rôle Key Vault Secrets User ==="
+$vaultScope=$(az keyvault show --name $KEY_VAULT_NAME --query id -o tsv)
+
+az role assignment create `
+  --assignee "$principalId" `
+  --role "Key Vault Secrets User" `
+  --scope "$vaultScope"
+
+# 8. Ajouter un secret exemple dans le Key Vault
+echo "=== 8. Ajout d'un secret exemple ==="
+az keyvault secret set `
+  --vault-name $KEY_VAULT_NAME `
+  --name "MyApiKey" `
+  --value "SuperSecretValue123!@#"
+
+# Optionnel : ajouter d'autres secrets (ex: connexion à une base, etc.)
+# az keyvault secret set --vault-name $KEY_VAULT_NAME --name "StorageConnectionString" --value "..."
+
+# 9. Application Insights
+echo "=== 9. Création Application Insights ==="
+az monitor app-insights component create `
+  --app $APP_INSIGHTS `
+  --resource-group $RESOURCE_GROUP `
+  --location $LOCATION
+
+$AI_KEY=$(az monitor app-insights component show --app $APP_INSIGHTS --resource-group $RESOURCE_GROUP --query instrumentationKey -o tsv)
+
+# 10. Configuration des Application Settings
+echo "=== 10. Configuration des Application Settings ==="
+az functionapp config appsettings set `
+  --resource-group $RESOURCE_GROUP `
+  --name $FUNCTION_APP `
+  --settings `
+      "APPLICATIONINSIGHTS_CONNECTION_STRING=InstrumentationKey=$AI_KEY" `
+      "APPINSIGHTS_INSTRUMENTATIONKEY=$AI_KEY" `
+      "ApplicationInsightsAgent_EXTENSION_VERSION=~2" `
+      "KEY_VAULT_URL=https://$KEY_VAULT_NAME.vault.azure.net/" `
+      "AzureWebJobsStorage__accountName=$STORAGE_ACCOUNT"   # recommandé pour .NET Isolated
+
+# 11. (Optionnel) Création de la table et insertion de données (comme avant)
+$Key=$(az storage account keys list --account-name $STORAGE_ACCOUNT --resource-group $RESOURCE_GROUP --query "[0].value" -o tsv)
+
+az storage table create --name $TableName --account-name $STORAGE_ACCOUNT --auth-mode login
+
+az storage entity insert --account-name $STORAGE_ACCOUNT --account-key $Key --table-name $TableName --entity PartitionKey=customer RowKey=1 Name=John Age=30
+
+echo "=== Déploiement terminé ! ==="
+echo "Key Vault URL : https://$KEY_VAULT_NAME.vault.azure.net/"
+echo "Secret exemple créé : MyApiKey"
+echo "Pense à déployer ton code .NET 8 Isolated maintenant."

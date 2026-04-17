@@ -1,0 +1,15 @@
+$resourceGroupName="myLrtResourceGroup"
+$location="canadaeast"
+$tags=@(
+    "environment=laboratory"
+    "department=lrtComputing"
+)
+
+$appServicePlanName="myLrtAppServicePlan"
+$webAppName="myLrtWebApp"
+$containerName="mylrtcontainer"
+$registryServer = "mylrtcontainer.azurecr.io"
+$imageName="mylrtcontainer.azurecr.io/webazureformation:v1"
+$userName ="mylrtcontainer"
+$password ="AV5agY9FcpBWOaOmYN50lnox2gACMmKSmsoPxWYhdLGRvdGIUWkkJQQJ99CCACREanaEqg7NAAACAZCRaG9B"
+$urlRegistryServer="https://mylrtcontainer.azurecr.io"

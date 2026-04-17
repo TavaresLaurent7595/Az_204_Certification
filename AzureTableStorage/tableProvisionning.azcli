@@ -1,0 +1,78 @@
+#  az login
+# === Variables à personnaliser ===
+$RESOURCE_GROUP="AztableStorage-RG"
+$LOCATION="canadaeast"                  # ou "eastus", "westeurope", etc.
+$STORAGE_ACCOUNT="lrtaztablestorage"            # Doit être globalement unique (3-24 caractères, minuscules + chiffres)
+$TableName="customer"           # Doit être globalement unique
+
+# 1. Création du Resource Group
+az group create `
+  --name $RESOURCE_GROUP `
+  --location $LOCATION
+
+# 2. Création du Storage Account (obligatoire)
+  az storage account create `
+  --name $STORAGE_ACCOUNT `
+  --resource-group $RESOURCE_GROUP `
+  --sku Standard_LRS `
+  --kind StorageV2
+
+# Recuperer la clé d'accès pour créer la table
+  $Key=$(az storage account keys list `
+  --account-name $STORAGE_ACCOUNT `
+  --resource-group $RESOURCE_GROUP `
+  --query "[0].value" -o tsv)
+
+# 3. Création de la table de stockage
+az storage table create `
+  --name $TableName `
+    --account-name $STORAGE_ACCOUNT `
+    --account-key $Key
+
+# 4. Insérer des données dans la table
+az storage entity insert `
+  --account-name $STORAGE_ACCOUNT `
+  --account-key $Key `
+  --table-name $TableName `
+  --entity PartitionKey=customer RowKey=1 Name=John Age=30
+
+
+az storage entity insert `
+--account-name $STORAGE_ACCOUNT `
+--account-key $Key `
+--table-name $TableName `
+--entity PartitionKey=ReSellers RowKey=Contoso IsActive=true IsActive@odata.type=Edm.Boolean `
+--if-exists fail
+
+az storage entity insert `
+--account-name $STORAGE_ACCOUNT `
+--account-key $Key `
+--table-name $TableName `
+--entity PartitionKey=ReSellers RowKey=Woodgrow IsActive=true IsActive@odata.type=Edm.Boolean `
+--if-exists fail `
+
+
+az storage entity insert `
+--account-name $STORAGE_ACCOUNT `
+--account-key $Key `
+--table-name $TableName `
+--entity PartitionKey=Sellers RowKey=TailSpinToys IsActive=false IsActive@odata.type=Edm.Boolean `
+--if-exists fail `
+
+
+Write-Host "`n=== Contenu de la table $TableName ===" -ForegroundColor Cyan
+az storage entity query `
+    --account-name $STORAGE_ACCOUNT `
+    --account-key $Key `
+    --table-name $TableName `
+    --output table
+
+
+$myGuid = [System.Guid]::NewGuid().ToString()
+az storage entity insert `
+--account-name $STORAGE_ACCOUNT `
+--account-key $Key `
+--table-name $TableName `
+--entity PartitionKey=Sellers RowKey=$myGuid IsActive=false IsActive@odata.type=Edm.Boolean `
+--if-exists fail `
+
